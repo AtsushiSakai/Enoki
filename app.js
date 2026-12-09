@@ -100,6 +100,7 @@ async function boundedConversion(promise) {
 
 function createController(el, conn, keymap) {
   const c = { el, fep: null, preedit: null, segments: [], candidateStart: 0, history: [], future: [], stable: el.value, native: false };
+  let altTap = null;
   const snapshot = () => ({ value: el.value, start: el.selectionStart, end: el.selectionEnd });
   const changed = () => {
     if (el === editor) { editorSelection = [el.selectionStart, el.selectionEnd]; updateCount(); }
@@ -209,8 +210,11 @@ function createController(el, conn, keymap) {
     current = c;
     renderComposition(c, c.segments);
   });
+  el.addEventListener('blur', () => { altTap = null; });
+  window.addEventListener('blur', () => { altTap = null; });
+  document.addEventListener('pointerdown', () => { altTap = null; }, true);
   el.addEventListener('pointerdown', () => c.finalize());
-  el.addEventListener('compositionstart', () => { c.finalize(); c.native = true; });
+  el.addEventListener('compositionstart', () => { altTap = null; c.finalize(); c.native = true; });
   el.addEventListener('compositionend', () => { c.native = false; c.stable = el.value; changed(); });
   el.addEventListener('beforeinput', () => {
     if (c.preedit) c.finalize();
@@ -221,10 +225,23 @@ function createController(el, conn, keymap) {
   el.addEventListener('cut', () => c.finalize());
   el.addEventListener('select', () => { if (el === editor && !c.preedit) editorSelection = [el.selectionStart, el.selectionEnd]; });
   el.addEventListener('keyup', (event) => {
+    const tapped = altTap;
+    altTap = null;
+    if (ready && tapped === event.code && !event.isComposing && !c.native && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.getModifierState('AltGraph')) {
+      event.preventDefault();
+      setJapaneseMode(tapped === 'AltRight');
+      return;
+    }
     if (ready && japanese && !event.isComposing && !c.native) c.fep.feedUp(event);
   });
   el.addEventListener('keydown', (event) => {
-    if (event.isComposing || c.native || event.keyCode === 229) return;
+    if (event.isComposing || c.native || event.keyCode === 229) { altTap = null; return; }
+    // Switch only after an Alt tap, so Option/Alt shortcuts keep their usual behavior.
+    if (event.code === 'AltLeft' || event.code === 'AltRight') {
+      if (!event.repeat) altTap = !altTap && ready && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.getModifierState('AltGraph') ? event.code : null;
+      return;
+    }
+    altTap = null;
     const command = event.ctrlKey || event.metaKey;
     if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); toggleMode(); return; }
     if (command && !event.altKey && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
@@ -253,15 +270,17 @@ function createController(el, conn, keymap) {
   });
   return c;
 }
-function toggleMode() {
+function setJapaneseMode(enabled) {
+  if (!ready || japanese === enabled) return;
   current?.finalize();
-  japanese = !japanese;
+  japanese = enabled;
   for (const c of controllers) { c.fep.reset(); c.fep.setActive(japanese); }
   const toggle = $('ime-toggle');
   toggle.setAttribute('aria-pressed', String(japanese));
   toggle.innerHTML = japanese ? '<span class="mode-glyph">JP</span><span>Japanese input</span><span class="mode-switch">ON</span>' : '<span class="mode-glyph">EN</span><span>English input</span><span class="mode-switch">OFF</span>';
   (current?.el || editor).focus();
 }
+function toggleMode() { setJapaneseMode(!japanese); }
 $('ime-toggle').addEventListener('click', toggleMode);
 $('copy-button').addEventListener('click', async () => {
   controllers[0]?.finalize();
@@ -345,7 +364,7 @@ function renderEmoji() {
   }
 }
 async function loadEmoji() {
-  const response = await fetch(url('data/emoji.json?v=enoki-3'));
+  const response = await fetch(url('data/emoji.json?v=enoki-4'));
   if (!response.ok) throw new Error('Could not load emoji data');
   emojiData = await response.json();
   emojiData.emoji.forEach((item) => { item.searchText = normalize([item.emoji, item.name, ...item.keywords].join(' ')); });
@@ -465,7 +484,7 @@ async function setupOffline() {
     const status = await new Promise((resolve) => {
       const channel = new MessageChannel();
       const timer = setTimeout(() => resolve(false), 5000);
-      channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data.ready && event.data.version === 'enoki-v3'); };
+      channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data.ready && event.data.version === 'enoki-v4'); };
       registration.active.postMessage({ type: 'STATUS' }, [channel.port2]);
     });
     $('offline-status').textContent = status ? 'Ready for offline use' : 'Offline setup incomplete';
