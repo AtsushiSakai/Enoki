@@ -19,3 +19,5 @@
 .editor-clear:disabled{opacity:.55}
 .editor-field #editor{padding-top:12px}
 @media(max-width:760px){.editor-field-header{padding:12px 18px 0}.editor-clear{min-height:36px}}
+
+.input-mode-hints{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}.input-mode-hints>span{white-space:nowrap}
