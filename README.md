@@ -22,6 +22,7 @@ Open http://127.0.0.1:4173 in Chrome. Run the command from this directory on mac
 - Tap right Alt (Option on Mac) on its own to turn Japanese input ON; tap left Alt / Option to turn it OFF. Release the key to switch. These shortcuts work in either text field and leave Alt combinations unchanged.
 - The Japanese input button or Ctrl+Space switches both fields between Japanese and English. Use the button if the OS intercepts a shortcut.
 - Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z: undo / redo. Command shortcuts also work on macOS.
+- Ctrl+Enter (Command+Enter on Mac): confirm any Enoki conversion and copy the entire editor text while the editor is focused. This also works in English mode. Ctrl+C / Command+C continues to copy the selected text. The Copy text button provides the same full-text copy action.
 - Search emoji in Japanese, or switch to English input for keywords such as `cat`. Click an emoji to insert it at the last editor cursor position.
 - Copy text, Search Google, and grapheme-based character counting are available. Use **Clear text** at the top right of the text box to erase its contents; **Undo** restores them.
 

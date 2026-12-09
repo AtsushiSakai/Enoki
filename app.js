@@ -1,6 +1,8 @@
 import './license-viewer.js';
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
+const copyShortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘ + Enter' : 'Ctrl + Enter';
+document.querySelectorAll('[data-copy-shortcut]').forEach((label) => { label.textContent = copyShortcut; });
 const searchInput = $('emoji-search');
 const fields = [editor, searchInput];
 const composition = $('composition');
@@ -243,6 +245,11 @@ function createController(el, conn, keymap) {
     }
     altTap = null;
     const command = event.ctrlKey || event.metaKey;
+    if (el === editor && command && event.key === 'Enter' && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) void copyText();
+      return;
+    }
     if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); toggleMode(); return; }
     if (command && !event.altKey && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
       event.preventDefault(); c.undo(event.shiftKey || event.key.toLowerCase() === 'y'); return;
@@ -282,11 +289,13 @@ function setJapaneseMode(enabled) {
 }
 function toggleMode() { setJapaneseMode(!japanese); }
 $('ime-toggle').addEventListener('click', toggleMode);
-$('copy-button').addEventListener('click', async () => {
+async function copyText() {
   controllers[0]?.finalize();
+  if (!editor.value) return;
   try { await navigator.clipboard.writeText(editor.value); toast('Copied to clipboard'); }
   catch { editor.focus(); editor.select(); toast('Text selected. Press Ctrl+C (or Command+C) to copy.'); }
-});
+}
+$('copy-button').addEventListener('click', copyText);
 $('search-button').addEventListener('click', () => {
   controllers[0]?.finalize();
   const text = editor.value.trim();
@@ -364,7 +373,7 @@ function renderEmoji() {
   }
 }
 async function loadEmoji() {
-  const response = await fetch(url('data/emoji.json?v=enoki-5'));
+  const response = await fetch(url('data/emoji.json?v=enoki-6'));
   if (!response.ok) throw new Error('Could not load emoji data');
   emojiData = await response.json();
   emojiData.emoji.forEach((item) => { item.searchText = normalize([item.emoji, item.name, ...item.keywords].join(' ')); });
@@ -484,7 +493,7 @@ async function setupOffline() {
     const status = await new Promise((resolve) => {
       const channel = new MessageChannel();
       const timer = setTimeout(() => resolve(false), 5000);
-      channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data.ready && event.data.version === 'enoki-v5'); };
+      channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data.ready && event.data.version === 'enoki-v6'); };
       registration.active.postMessage({ type: 'STATUS' }, [channel.port2]);
     });
     $('offline-status').textContent = status ? 'Ready for offline use' : 'Offline setup incomplete';

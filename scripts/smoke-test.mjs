@@ -104,6 +104,81 @@ try {
   check('Consecutive compositions', await page.locator('#editor').inputValue() === '日本語入力');
   await page.locator('#copy-button').click();
   check('Clipboard contains committed text', await page.evaluate(()=>navigator.clipboard.readText()) === '日本語入力');
+  const resetClipboard = () => page.evaluate(()=>navigator.clipboard.writeText('clipboard sentinel'));
+  const copied = (text) => page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, text);
+  await page.locator('#editor').focus();
+  await page.locator('#editor').evaluate(node=>node.setSelectionRange(0,3));
+  await resetClipboard();
+  await page.keyboard.press('Control+Enter');
+  await copied('日本語入力');
+  check('Ctrl+Enter copies the whole editor despite a partial selection', await page.locator('#editor').inputValue() === '日本語入力');
+  await page.keyboard.press('AltLeft');
+  await resetClipboard();
+  await page.keyboard.press('Meta+Enter');
+  await copied('日本語入力');
+  check('Command+Enter copies in English mode without a newline', !(await japaneseMode()) && await page.locator('#editor').inputValue() === '日本語入力');
+  await page.keyboard.press('AltRight');
+  await page.locator('#editor').evaluate(node=>node.setSelectionRange(0,3));
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
+  await copied('日本語');
+  check('The ordinary copy shortcut still copies only the selection', await page.evaluate(()=>navigator.clipboard.readText()) === '日本語');
+  await page.locator('#editor').evaluate(node=>node.setSelectionRange(node.value.length,node.value.length));
+  await page.keyboard.type('kana');
+  // Send Enter with Ctrl already held so this checks copy's finalization, not a modifier keydown.
+  await page.locator('#editor').dispatchEvent('keydown',{key:'Enter',code:'Enter',ctrlKey:true,bubbles:true,cancelable:true});
+  await copied('日本語入力かな');
+  check('Ctrl+Enter confirms hiragana before copying', await page.locator('#editor').inputValue() === '日本語入力かな' && await page.locator('#composition .segment').count() === 0);
+  await page.keyboard.press('Control+z');
+  check('Copy-confirmed hiragana remains one undo step', await page.locator('#editor').inputValue() === '日本語入力');
+  await page.keyboard.type('tesuto');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>document.querySelector('#candidates .candidate'));
+  const copyKanji = await page.locator('#editor').inputValue();
+  await page.keyboard.press('Meta+Enter');
+  await copied(copyKanji);
+  check('Command+Enter confirms the selected kanji before copying', await page.locator('#editor').inputValue() === copyKanji && await page.locator('#candidates .candidate').count() === 0);
+  await page.keyboard.press('Control+z');
+  check('Copy-confirmed kanji remains one undo step', await page.locator('#editor').inputValue() === '日本語入力');
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Enter');
+  await copied('日本語入力');
+  await resetClipboard();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.keyboard.up('Control');
+  check('Holding the shortcut does not copy repeatedly', await page.evaluate(()=>navigator.clipboard.readText()) === 'clipboard sentinel');
+  for (const shortcut of ['Control+Shift+Enter', 'Control+Alt+Enter']) {
+    await page.keyboard.press(shortcut);
+    check(`${shortcut} does not trigger full-text copy`, await page.evaluate(()=>navigator.clipboard.readText()) === 'clipboard sentinel');
+  }
+  await page.locator('#editor').evaluate(node=>node.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));
+  await page.keyboard.press('Control+Enter');
+  check('Native IME composition is not intercepted for copying', await page.evaluate(()=>navigator.clipboard.readText()) === 'clipboard sentinel');
+  await page.locator('#editor').evaluate(node=>node.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})));
+  await page.locator('#emoji-search').focus();
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Meta+Enter');
+  check('Copy shortcuts are scoped to the editor, not emoji search', await page.evaluate(()=>navigator.clipboard.readText()) === 'clipboard sentinel');
+  await page.locator('#clear-button').click();
+  await page.keyboard.press('Control+Enter');
+  check('Copying an empty editor preserves the clipboard', await page.evaluate(()=>navigator.clipboard.readText()) === 'clipboard sentinel');
+  await page.locator('#editor').fill('日本語入力');
+  await page.evaluate(()=>{
+    window.originalClipboardWrite = navigator.clipboard.writeText;
+    navigator.clipboard.writeText = async () => { throw new DOMException('Clipboard blocked','NotAllowedError'); };
+  });
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.startsWith('Text selected.'));
+  check('Blocked clipboard selects the text for manual copying', await page.locator('#editor').evaluate(node=>node===document.activeElement && node.selectionStart===0 && node.selectionEnd===node.value.length) && await page.evaluate(()=>navigator.clipboard.readText()) === 'clipboard sentinel');
+  await page.evaluate(()=>{
+    navigator.clipboard.writeText = window.originalClipboardWrite;
+    delete window.originalClipboardWrite;
+  });
+  const copyShortcutLabel = process.platform === 'darwin' ? '⌘ + Enter' : 'Ctrl + Enter';
+  check('Copy shortcut is visible on the button and editor hint', await page.locator('#copy-button [data-copy-shortcut]').textContent() === copyShortcutLabel && await page.locator('#input-hint [data-copy-shortcut]').textContent() === copyShortcutLabel && /copy/i.test(await page.locator('#input-hint').innerText()));
+  await page.locator('#editor').evaluate(node=>node.setSelectionRange(node.value.length,node.value.length));
+  await page.waitForFunction(()=>document.querySelector('#toast').hidden);
+  await page.locator('.editor-card').screenshot({path:path.join(root,'artifacts/copy-shortcut-desktop.png')});
   await page.locator('#clear-button').click();
   check('Clear', await page.locator('#editor').inputValue()==='');
   await page.locator('#undo-button').click();
@@ -164,6 +239,7 @@ try {
   await page.screenshot({path:path.join(root,'artifacts/emoji-desktop.png'),fullPage:true});
   await page.locator('#help-button').click();
   check('Help describes both Alt shortcuts', /Right Alt/.test(await page.locator('#help-panel').innerText()) && /Left Alt/.test(await page.locator('#help-panel').innerText()));
+  check('Help explains the full-text copy shortcut', /copy/i.test(await page.locator('#help-panel').innerText()) && /Ctrl.*Enter|Command.*Enter|⌘.*Enter/.test(await page.locator('#help-panel').innerText()));
   await page.screenshot({path:path.join(root,'artifacts/alt-shortcuts-desktop.png'),fullPage:true});
   await page.locator('#help-button').click();
   await page.waitForFunction(()=>document.documentElement.dataset.offline === 'ready', null, {timeout:90000});
@@ -180,7 +256,10 @@ try {
   await page.keyboard.press('Space');
   await page.waitForFunction(()=>document.querySelector('#editor').value==='日本語');
   check('Offline kanji conversion', await page.locator('#editor').inputValue()==='日本語');
-  await page.keyboard.press('Enter');
+  await resetClipboard();
+  await page.keyboard.press('Control+Enter');
+  await copied('日本語');
+  check('Full-text copy works after an offline reload', await page.locator('#editor').inputValue()==='日本語' && await page.locator('#candidates .candidate').count()===0);
   await page.locator('#ime-toggle').click();
   await page.locator('#emoji-search').fill('cat');
   check('Offline English emoji search', await page.locator('.emoji-button').count()>0);
@@ -197,6 +276,12 @@ try {
   await page.locator('#help-button').click();
   await page.screenshot({path:path.join(root,'artifacts/alt-shortcuts-mobile.png'),fullPage:true});
   check('Alt shortcut help has no horizontal overflow on mobile', await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('#help-button').click();
+  for (const width of [390,320]) {
+    await page.setViewportSize({width,height:844});
+    check(`Copy shortcut layout fits a ${width}px screen`, await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.querySelector('#copy-button').getBoundingClientRect().right<=innerWidth));
+    await page.locator('.editor-card').screenshot({path:path.join(root,`artifacts/copy-shortcut-${width}.png`)});
+  }
   check('No external requests', requests.every((value)=>value.startsWith(base)));
   check('No runtime JS errors', errors.length===0,errors.join('\n'));
   console.log(JSON.stringify({browser:browser.version(),checks,requests:[...new Set(requests)]},null,2));
